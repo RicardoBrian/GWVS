@@ -394,6 +394,45 @@ service cloud.firestore {
           allow create: if attendOwns(cid) && validReport() && request.resource.data.createdAt == request.time;
           allow update: if attendOwns(cid) && validReport() && unchanged(['createdAt']);
         }
+
+        // 출결 건 (2026-12 부터): 출결 기록 하나 = 신고서 한 장. records·reports 를 합친 것.
+        // 신고서는 따로 저장하지 않고 이 문서를 신고서 모양으로 출력한다.
+        // items = 신고서 1. 기간 칸 그대로(지각·조퇴·결과 {date, period}, 결석 {start, end, days}).
+        // start·end = items 의 가장 이른·늦은 날(목록 정렬용). legacy = 예전 records·reports 에서 옮긴 흔적.
+        function validItem(v) { return v == null || (v is map && v.keys().hasOnly(['date', 'period']) && isDate(v.date) && str(v.period, 10)); }
+        function validEntry() {
+          let d = request.resource.data;
+          let it = d.items;
+          return d.keys().hasOnly(['no', 'name', 'cause', 'items', 'start', 'end', 'reason', 'memo',
+                                   'attach', 'docsIn', 'neis', 'printedOn',
+                                   'method', 'methodEtc', 'confirmDate', 'confirmHour', 'talker',
+                                   'written', 'confirmedOn', 'selfName', 'guardianName', 'teacherName',
+                                   'legacy', 'createdAt', 'updatedAt'])
+            && d.no is int && d.no >= 1 && d.no <= 99
+            && str(d.name, 40)
+            && d.cause in ['질병', '출석인정', '미인정', '기타']
+            && it is map && it.keys().hasOnly(['late', 'early', 'result', 'absent'])
+            && validItem(it.get('late', null)) && validItem(it.get('early', null)) && validItem(it.get('result', null))
+            && (it.get('absent', null) == null || (it.absent is map && it.absent.keys().hasOnly(['start', 'end', 'days'])
+                && isDate(it.absent.start) && isDate(it.absent.end) && it.absent.end >= it.absent.start
+                && it.absent.days is int && it.absent.days >= 0 && it.absent.days <= 400))
+            && isDate(d.start) && isDate(d.end) && d.end >= d.start
+            && str(d.reason, 200) && str(d.memo, 500) && str(d.attach, 400)
+            && d.docsIn is bool && d.neis is bool && dateOrEmpty(d.printedOn)
+            && d.method in ['', '가정방문', '전화연락', '기타']
+            && str(d.methodEtc, 60) && dateOrEmpty(d.confirmDate) && str(d.confirmHour, 10) && str(d.talker, 30)
+            && dateOrEmpty(d.written) && dateOrEmpty(d.confirmedOn)
+            && str(d.selfName, 40) && str(d.guardianName, 40) && str(d.teacherName, 20)
+            && str(d.get('legacy', ''), 400)
+            && d.createdAt is timestamp
+            && d.updatedAt == request.time;
+        }
+        match /entries/{eid} {
+          allow read, delete: if attendOwns(cid);
+          allow create: if attendOwns(cid) && validEntry() && request.resource.data.createdAt == request.time;
+          allow update: if attendOwns(cid) && validEntry() && unchanged(['createdAt'])
+            && request.resource.data.get('legacy', '') == resource.data.get('legacy', '');
+        }
       }
 
       // 접속 기록 — 본인 이름으로만, 고치거나 지울 수 없고 관리자만 읽는다
