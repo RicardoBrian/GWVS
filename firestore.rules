@@ -512,22 +512,21 @@ service cloud.firestore {
       allow update: if false;
     }
 
-    // 방 배정(숙박 호실): 사람 한 명 = 문서 하나(assign/{이름 붙여 쓴 것}). 두 사람을 한 번에 만들어
-    // 이미 있으면 실패하게 해서 중복 배정을 막는다. 누구나 읽고(명단 소거용), 누구나 지울 수 있다.
-    match /apps/temp/events/{event}/assign/{key} {
-      function isTempAssign() {
+    // 방 배정(숙박 호실): 짝 한 팀 = 문서 하나(assign/{자동 ID}). 누구나 만들고(같은 사람이 여러 팀 가능),
+    // 누구나 읽고 지울 수 있다. 예전 형식(assign/{이름}, 필드 name·partner)도 지우기만 된다.
+    match /apps/temp/events/{event}/assign/{id} {
+      function isTempPair() {
         let d = request.resource.data;
         return event.matches('^[0-9]{6}$')
-          && resource == null
-          && d.keys().hasOnly(['name', 'partner', 'gender', 'at'])
-          && d.name is string && d.name.size() > 0 && d.name.size() <= 30
-          && d.partner is string && d.partner.size() > 0 && d.partner.size() <= 30
-          && d.partner != d.name
+          && d.keys().hasOnly(['a', 'b', 'gender', 'at'])
+          && d.a is string && d.a.size() > 0 && d.a.size() <= 30
+          && d.b is string && d.b.size() > 0 && d.b.size() <= 30
+          && d.a != d.b
           && d.gender in ['남', '여']
           && d.at == request.time;
       }
       allow read: if true;
-      allow create: if isTempAssign();
+      allow create: if isTempPair();
       allow delete: if event.matches('^[0-9]{6}$');
       allow update: if false;
     }
